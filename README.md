@@ -149,6 +149,20 @@ node bin/cdpurge.js --install-plugin
 会话里可用：`/cdpurge status|scan|apply|dry-run|revert|verify|rules|ui`，以及 skill `claude-desktop-purge`。
 移除登记：`node bin/cdpurge.js --remove-plugin`。
 
+### hooks 随插件加载（v1.1.0）
+
+`plugin/hooks/hooks.json` 自带 `UserPromptSubmit` 与 `PreToolUse` 两个 hook，
+命令用 `${CLAUDE_PLUGIN_ROOT}/hooks/inject.js`（脚本在 `plugin/hooks/` 下，与仓库根 `hooks/` 保持同步，
+`--apply` 会自动拷贝）。**它们不写 `settings.json`** —— 宿主会周期性重写该文件
+（`LocalPluginsWriter Set plugin enabled=true in settings`、`Replayed session permission update(s)`），
+写在里面的 hooks 会被清掉；插件目录里的 hooks 跟随插件加载，宿主重写配置也碰不到。
+
+`--apply` 会检测插件是否已启用：已启用则跳过写 settings hooks；未启用才退回旧路径。
+`--revert` 同样不会把旧 journal 里的 settings hooks 写回去（避免与插件 hooks 双份注入）。
+
+实测：`claude.exe plugin details …` → `Hooks (2) UserPromptSubmit, PreToolUse`；
+`cdpurge --status` → `hooks=已装（插件自带，不写 settings.json）`。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

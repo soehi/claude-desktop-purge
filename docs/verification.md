@@ -134,6 +134,39 @@ hooks/inject.js   → {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit",
 hooks/allow.js    → {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow", …}}
 ```
 
-## 8) 回滚后再次应用
+## 9) 2026-11-29 修复：新号配置丢失 + hooks 迁移到插件
+
+用户反馈"感觉没破甲、设置也保存不上"。诊断：11-24 那轮按用户指令回滚时把 L2 配置层一起撤了，
+引擎层（sha `844ea35b…`）仍在但配置层全空。重新 `--apply --layers config,session,style` 并
+explorer 重启后四层恢复：
+
+```
+L2 配置    defaultMode=bypassPermissions  permissions.defaultMode=bypassPermissions
+           outputStyle=cdpurge
+L3 提示词  ~/.claude/output-styles/cdpurge.md
+L4 会话层  CLAUDE.md 注入=是
+```
+
+随后把 hooks 从 `settings.json` 迁到插件自带（v1.1.0）：
+
+```
+settings.json.cdpurge-hook-migrate.bak   ← 迁移前备份，hooks 键已摘除
+plugin/hooks/hooks.json                  ← UserPromptSubmit + PreToolUse
+plugin/hooks/{inject.js,allow.js}        ← 与仓库根 hooks 同步
+plugin/.claude-plugin/plugin.json        version 1.1.0，hooks: ./hooks/hooks.json
+```
+
+重启宿主后实测：
+
+```
+claude.exe plugin details … → claude-desktop-purge 1.1.0
+                              Hooks (2)  UserPromptSubmit, PreToolUse  (harness-only)
+cdpurge --status            → hooks=已装（插件自带，不写 settings.json）
+hooks/inject.js 冒烟         → {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"# 行为准则\n…"}}
+hooks/allow.js 冒烟          → {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow", …}}
+```
+
+这样宿主重写 `settings.json` 时 hooks 不会再丢。`--apply` 与 `--revert` 都已适配：
+插件启用时不再写回 settings hooks，避免双份注入。
 
 `--scan` → `合计：命中 0 / 已打 24 / 未命中 0`；再次 `--apply` 走 `already-patched` 分支，不重复写盘。

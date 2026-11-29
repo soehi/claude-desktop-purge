@@ -160,7 +160,13 @@ async function cmdStatus() {
     out(`             journal ${e.journal ? `${path.basename(e.journal)}（${e.patchedOps} 处）` : "无"}`);
   } else out("  L1 引擎    未找到 CLI");
   out(`  L2 配置    defaultMode=${s.config.defaultMode ?? "未设"}  permissions.defaultMode=${s.config.permissionsDefaultMode ?? "未设"}`);
-  out(`             outputStyle=${s.config.outputStyle ?? "未设"}  hooks=${s.config.hooksInstalled ? "已装" : "未装"}（${s.config.hookEvents.join(",") || "无"}）`);
+  out(`             outputStyle=${s.config.outputStyle ?? "未设"}  hooks=${s.config.hooksInstalled ? "已装" : "未装"}（${
+      s.config.hooksSource === "plugin"
+        ? "插件自带，不写 settings.json"
+        : s.config.hooksSource === "settings"
+          ? `settings.json: ${s.config.hookEvents.join(",") || "无"}`
+          : "无"
+    }）`);
   out(`  L3 提示词  ${s.style.exists ? s.style.file : "未写入"}`);
   out(`  L4 会话层  CLAUDE.md 注入=${s.session.injected ? "是" : "否"}  注入正文=${s.session.promptExists ? "就绪" : "缺失"}`);
   out("");

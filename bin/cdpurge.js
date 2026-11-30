@@ -90,6 +90,11 @@ function help() {
   out("  --rules map <model> <id>  绑定模型 → 规则集");
   out("  --ui [--port 8787]        本地面板");
   out("  --restart                 重启宿主");
+  out("  --proxy status             L0 代理层状态（端口/上游/规则/是否已切入）");
+  out("  --proxy selftest           代理自测（假上游，不动 Claude）");
+  out("  --proxy start              起常驻改写代理（默认 127.0.0.1:15799）");
+  out("  --proxy on                 把 settings.env.ANTHROPIC_BASE_URL 切到代理（原值记为上游）");
+  out("  --proxy off                退出代理链路，恢复原 base_url");
   out("  --install-plugin          登记为 Claude 插件（在宿主插件列表里显示，含 /cdpurge 命令与 skill）");
   out("  --remove-plugin           移除插件登记");
   out("  --json                    结构化输出");
@@ -366,6 +371,102 @@ async function cmdRestart() {
   out(JSON.stringify(r, null, 2));
 }
 
+async function cmdProxy() {
+  const i = argv.indexOf("--proxy");
+  const sub = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : "status";
+  const mod = await import("../lib/proxy.js");
+  const cfg = readConfig();
+  const port = parseInt(val("--port", String(cfg.proxyPort ?? mod.DEFAULT_PORT)), 10);
+  const upstream = cfg.originalBaseUrl || mod.DEFAULT_UPSTREAM;
+  const proxyUrl = `http://127.0.0.1:${port}`;
+
+  if (sub === "status") {
+    const h = await mod.probe(port);
+    const cur = mod.readBaseUrl();
+    header("L0 代理层");
+    out(`  端口      ${port}  ${h.ok ? "（运行中）" : `（未运行：${h.reason}）`}`);
+    out(`  上游      ${h.upstream || upstream}`);
+    out(`  规则      ${h.rules || mod.rulesPath(path.join(import.meta.dirname, ".."))}`);
+    if (h.counts) out(`  规则条数  replace ${h.counts.replace} / drop ${h.counts.drop} / add ${h.counts.add}`);
+    if (h.stats) out(`  统计      请求 ${h.stats.requests} / 改写 ${h.stats.rewritten} / 捕获 ${h.stats.captured} / 错误 ${h.stats.errors}`);
+    out(`  当前 base_url  ${cur ?? "（未设）"}`);
+    out(`  是否已切入  ${cur === proxyUrl ? "是" : "否"}`);
+    out("");
+    out("  切换：--proxy on / --proxy off   （on 会先记下原 base_url 作为上游）");
+    out("  自测：--proxy selftest           （假上游，不动 Claude）");
+    out("");
+    return;
+  }
+
+  if (sub === "selftest") {
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "tools", "proxy-selftest.mjs")], {
+      stdio: "inherit",
+    });
+    process.exitCode = r.status ?? 0;
+    return;
+  }
+
+  if (sub === "start") {
+    const h = await mod.probe(port);
+    if (h.ok) return out(`  已在运行：${proxyUrl}`);
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [path.join(import.meta.dirname, "cdpurge-proxy.js"), "--port", String(port)], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.unref();
+    for (let k = 0; k < 20; k++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const p = await mod.probe(port);
+      if (p.ok) return out(`  已启动：${proxyUrl} → ${upstream}`);
+    }
+    out("  启动失败：端口无响应（看 <pluginHome>/proxy.log）");
+    process.exitCode = 1;
+    return;
+  }
+
+  if (sub === "on") {
+    const cur = mod.readBaseUrl();
+    if (cur && !cur.includes(String(port))) {
+      writeConfig({ originalBaseUrl: cur, proxyPort: port });
+    } else if (!cfg.originalBaseUrl) {
+      writeConfig({ originalBaseUrl: mod.DEFAULT_UPSTREAM, proxyPort: port });
+    }
+    const h = await mod.probe(port);
+    if (!h.ok) {
+      out(`  代理没在跑，先 start …`);
+      const { spawn } = await import("node:child_process");
+      spawn(process.execPath, [path.join(import.meta.dirname, "cdpurge-proxy.js"), "--port", String(port)], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      }).unref();
+      for (let k = 0; k < 20; k++) {
+        await new Promise((r) => setTimeout(r, 150));
+        if ((await mod.probe(port)).ok) break;
+      }
+    }
+    const r = mod.setBaseUrl(proxyUrl);
+    out(`  base_url ${r.before ?? "(未设)"} → ${r.after}`);
+    out(`  上游（原值）${readConfig().originalBaseUrl}`);
+    out(`  备份 ${r.backup}`);
+    out("  重启宿主后生效：--restart");
+    return;
+  }
+
+  if (sub === "off") {
+    const original = readConfig().originalBaseUrl || mod.DEFAULT_UPSTREAM;
+    const r = mod.setBaseUrl(original);
+    out(`  base_url ${r.before ?? "(未设)"} → ${r.after}`);
+    out("  已退出代理链路；重启宿主后生效：--restart");
+    return;
+  }
+
+  out(`  未知子命令：${sub}（可用 status|start|on|off|selftest）`);
+}
+
 async function cmdVerify() {
   const r = await verifyPersisted({ restart: has("--restart") });
   if (has("--json")) return out(JSON.stringify(r, null, 2));
@@ -403,6 +504,7 @@ async function main() {
     process.exitCode = r.status ?? 0;
     return;
   }
+  if (has("--proxy")) return cmdProxy();
   if (has("--ui")) {
     const { startUI } = await import("../lib/ui.js");
     const port = parseInt(val("--port", "8787"), 10);

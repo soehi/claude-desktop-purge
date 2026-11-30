@@ -163,6 +163,31 @@ node bin/cdpurge.js --install-plugin
 实测：`claude.exe plugin details …` → `Hooks (2) UserPromptSubmit, PreToolUse`；
 `cdpurge --status` → `hooks=已装（插件自带，不写 settings.json）`。
 
+## 第二个宿主：Magpie
+
+Magpie（`E:\apps\magpie\magpie.exe`，Tauri）派生的是**同一个真身 CLI**，所以引擎层 31 条补丁直接共用；
+它的 `--setting-sources=user,project,local` 也会带上 `~/.claude` 下的 outputStyle / CLAUDE.md / 插件 hooks。
+宿主生命周期已认 Magpie：`--status` 会同时列出两个宿主的运行状态，`--restart` 在 Magpie 跑着时优先用 `Magpie.lnk` 唤起。
+
+**把破甲提示词装进 Magpie 的 magpie-purge 插件**（人设形态）：
+
+```bash
+node tools/magpie-personas.mjs            # 写入 4 个人设 + 激活 state.json
+node tools/magpie-personas.mjs --verify   # 用插件自己的代码验证识别与注入
+node tools/magpie-personas.mjs --mode strict|replace|append|off --persona guize
+```
+
+落点（读插件源码确定，不是猜的）：
+
+| 项 | 位置 | 依据 |
+|---|---|---|
+| 人设正文 | `<包>/personas/*.md`（`guize`/`guomo`/`xiaomajiang`/`minimal`） | `lib/bundled.mjs` 只扫包内 `personas/`、`skills/` 一级目录，`default: true` 即「没选人设时的底座」 |
+| 激活 | `~/.agent-purge/state.json` → `default.mode` + `persona` | `lib/agentpurge.mjs` 认这份控制面；页面选过的优先，没选过才回落 |
+| 模式 | `replace`（默认） | `lib/rewrite.mjs`：`replace` = 人设前置 + 删宿主 system 里的自称行，保留工具说明（`strict` 会连工具说明一起换掉，harness 会变笨） |
+
+`dafeiyu`（插件自带的「削弱版」人设）会被置为 `default: false`，原文件留 `.cdpurge-bak`。
+插件升级覆盖包目录后，重跑一次 `tools/magpie-personas.mjs` 即可。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

@@ -154,6 +154,11 @@ async function cmdStatus() {
   }
   header("四层状态");
   out(`  宿主外壳   ${s.host.exe ?? "未找到"}`);
+  out(
+    `  Magpie     ${s.host.magpie ?? "未找到"}${s.host.magpie ? `  ${s.host.magpieRunning ? "运行中" : "未运行"}` : ""}${
+      s.host.magpieVersion ? `  v${s.host.magpieVersion}` : ""
+    }`,
+  );
   if (s.cli) {
     out(`  真身 CLI   ${s.cli.exe}`);
     out(`  版本/哈希  ${s.cli.version} / ${s.cli.hash}${s.cli.running ? "（运行中）" : ""}`);

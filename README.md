@@ -328,6 +328,40 @@ ion-dist : 7742 个实体文件，integrity 失败 0，仅 32 个语言文件变
 
 注意：Squirrel 升级会覆盖 exe 和 asar，升级后要重跑 `--apply` 与部署。
 
+## 汉化最终方案（实测生效：界面全中文）
+
+两层 asar 改完还不够——**react-intl 的英文原文 `defaultMessage` 直接编译在 JS bundle 里**，
+`en-US` 是默认语言，根本不加载翻译文件。语言菜单没有中文选项、config.locale、服务端账户语言
+（bootstrap 下发 `en-US`，还会把 `spa:locale` 同步回英文）全都拦不住它。
+
+最终打法：**把 bundle 里的 `defaultMessage` 逐条换成中文**——locale 是什么都显示中文：
+
+```bash
+# 1) 生成全量中文语言文件（build-all-zh 已做）
+node tools/build-all-zh.mjs <app.asar> <outDir>
+# 2) 补译界面残留英文（713 条 → ui-strings/translated-*.json，品牌词/快捷键按规范保留）
+# 3) 关键一步：替换 61,155 条内联 defaultMessage
+node tools/patch-default-messages.mjs
+# 4) locale 决策也一并锁定（白名单加 zh-Hans、cU()/frame-shell/host bundle/bootstrap 强制 zh-Hans、
+#    禁用"账户语言同步" effect——防止服务端把语言切回英文）
+node tools/patch-web-locale.mjs
+# 5) 重启 Claude
+```
+
+实测结果（截图验证）：
+
+```
+新会话 / 新建 / 搜索 / 自定义 / 更多 / 选择环境 / 开启自动模式 —— 全部中文
+替换 60,112 条 defaultMessage，改动 1,973 个文件，integrity 失败 0
+```
+
+保留英文的（按规范）：产品名（Claude、Mosaic、Artifacts）、模型名（Opus/Haiku）、技术词
+（API、MCP、webhook）、快捷键、纯占位符组合（`{count} {noun}`）、品牌配置文案。
+
+前提：`tools/toggle-asar-fuse.mjs --apply` 已关闭 `EnableEmbeddedAsarIntegrityValidation`
+（否则改动的 asar 被 header 校验拒绝：`Integrity check failed for asar archive entry '<header>'`）。
+Claude 还会拒绝任何调试开关启动（`--remote-debugging-port` → "refusing to start"），所以汉化调试只能靠改文件+重启。
+
 ## 迁移到 E 盘（C 盘只剩 4.6 GB 时做的）
 
 程序与全部数据搬到 `E:\apps\Claude`，原路径留 junction，程序无感：

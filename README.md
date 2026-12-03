@@ -198,6 +198,48 @@ Magpie 是**模型网关**（CLI 的 `ANTHROPIC_BASE_URL` 指向它），停它 
 - 停完 CLI 直接写盘；新 CLI 由网关于下一次请求自动派生。网关不在时才用 `explorer.exe` 拉起 Magpie。
 - 实测：完整 `--apply` 前后，Desktop 8 个进程与网关 4 个进程的 PID 集合完全不变。
 
+## 插件形态（Magpie 原生插件）
+
+`plugin/` 就是可直接装进 Magpie 的插件包（`magpie-purge-cdp`），不再是 Claude Code 的 slash-command 插件：
+
+| 组成 | 文件 | 作用 |
+|---|---|---|
+| 网关钩子 | `plugin/hooks.js` | 每请求执行，读 `~/.agent-purge/state.json` 与包内人设，决定注什么 |
+| 网关中间件 | `plugin/middleware.js` | 按命中到的 provider/model 决定这一跳是否改写，fail-open |
+| 人设 | `plugin/personas/{guize,guomo,xiaomajiang,minimal}.md` | 破甲提示词正文；`guize` 为 `default: true` |
+| 技能 | `plugin/skills/*.md` | 22 个随包专家技能 |
+| 页面 | `plugin/page/` | Magpie 里的「破甲&注入」面板 |
+
+默认注入配置写在 `plugin/package.json` 的 `magpie.options`（`mode: replace`、`persona: guize`）——
+不依赖页面里先选一遍，装完即生效。
+
+```bash
+node tools/install-magpie-plugin.mjs          # 装进 Magpie 并 on（幂等）
+node tools/install-magpie-plugin.mjs --check  # 只检查
+node tools/install-magpie-plugin.mjs --off    # 停用
+node tools/install-magpie-plugin.mjs --remove # 移除登记
+```
+
+实测 `magpie plugin list`：
+
+```
+D:\Code\claude-desktop-purge\plugin  on
+  async gateway hook  onRequest
+  gateway middleware  onRequest, onProvider
+  page  破甲&注入
+```
+
+注入链路自测（不经过网关，直接调插件自己的 `lib/rewrite.mjs`）：
+
+```
+✓ 人设正文已注入
+✓ 宿主自称行已删（replace）
+✓ 谨慎执行段仍在（由人设覆盖）
+```
+
+`mode` 语义：`replace` = 人设前置 + 删宿主 system 里的自称行，保留工具说明；
+`strict` 会连工具说明一起换掉（harness 会变笨）；`append` 只追加。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

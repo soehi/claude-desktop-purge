@@ -17,3 +17,7 @@ backups/
 .DS_Store
 Thumbs.db
 desktop.ini
+# 插件运行时扫描出的派生快照（含本机绝对路径，每次运行自动重建）
+plugin/page/catalog.js
+plugin/page/catalog.json
+plugin/state/

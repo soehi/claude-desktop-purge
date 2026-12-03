@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN" data-skin="fish">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>破甲 · Purge</title>
+<script src="_magpie/bridge.js"></script>
+<script src="catalog.js"></script>
+<!-- ?v=0.9.0 是占位：tools/prepack.mjs 打包时换成真实版本号，postpack 换回来。
+     没有它，更新插件后浏览器可能一直用缓存的旧 app.js / style.css。 -->
+<script src="plan.js?v=0.9.0"></script>
+<script src="routing-logic.js?v=0.9.0"></script>
+<link rel="stylesheet" href="style.css?v=0.9.0">
+<!-- 玻璃：把宿主的四区域数字收敛成 --purge-glass-*（见 page/glass.js 的注释）。
+     排在 app.js 前面：首屏画出来之前就该有底色，不该先闪一下实底。 -->
+<script src="glass.js?v=0.9.0" defer></script>
+<!-- 读正文的通道要排在 app.js 前面：app.js 启动就会用它取 catalog.json。 -->
+<script src="hostread.js?v=0.9.0" defer></script>
+<script src="app.js?v=0.9.0" defer></script>
+</head>
+<body>
+
+<!-- 主视图：破甲 · Purge 原本的人设与技能目录、组装预览及文件导入页 -->
+<section class="catalog-view" id="view-catalog" aria-label="人设与技能配置">
+  <header class="top">
+    <div class="brand">
+      <img class="mark" src="card.png" alt="" width="28" height="28">
+      <div class="brand-text">
+        <h1>破甲 <span class="brand-tail">Purge</span></h1>
+        <p class="tagline">本地 purge 目录 → 网关 system 改写</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <button type="button" class="route-summary-pill" id="route-summary-pill" hidden title="查看或管理路由定向注入选项"></button>
+      <button type="button" class="quiet" id="btn-open-settings" title="打开 Purge 皮肤与路由注入选项二级页面">外观与选项 ›</button>
+    </div>
+  </header>
+
+  <section class="plan" id="plan" aria-label="当前注入状态" aria-live="polite"></section>
+
+  <div class="work">
+    <section class="rail" aria-label="条目列表">
+      <div class="rail-tools">
+        <input id="q" type="search" placeholder="搜名字、来源或类型" aria-label="搜索条目" autocomplete="off">
+      </div>
+      <p class="rail-count" id="count">正在读快照…</p>
+      <div id="list" class="list" role="listbox" aria-label="条目"></div>
+    </section>
+
+    <section class="panel" id="panel" aria-label="注入组装" aria-live="polite">
+      <div id="assembly"></div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <!-- 导入常态显示，不再折叠：页面在 magpie 里是按嵌入高度铺满的，
+         藏进折叠区只会让人找不到，而且折叠动画还会顶动下面的布局。 -->
+    <div class="import-bar" id="import-fold">
+      <span class="field-label">导入</span>
+      <input id="import-path" type="text" placeholder="留空点「选择」挑文件，或直接粘一个绝对路径" aria-label="要导入的文件路径" spellcheck="false">
+      <button id="import-pick" type="button">选择</button>
+      <button id="import-run" type="button">导入</button>
+      <div class="chips" id="import-kind" role="group" aria-label="导入类型">
+        <button type="button" class="chip" data-kind="auto" aria-pressed="true">自动判断</button>
+        <button type="button" class="chip" data-kind="persona" aria-pressed="false">人设</button>
+        <button type="button" class="chip" data-kind="skill" aria-pressed="false">技能</button>
+      </div>
+    </div>
+    <p class="note import-hint" id="import-hint">只认 .md / .markdown / .txt / .json / .zip。选文件后路径会填进来，再点一次「导入」才真的导入；「自动判断」猜错的就在这里指定。</p>
+
+    <details class="fold" id="rejects-fold" hidden>
+      <summary>校验记录 <span class="fold-count" id="rejects-count"></span></summary>
+      <div class="fold-body"><ul id="rejects"></ul></div>
+    </details>
+  </footer>
+</section>
+
+<!-- 条目详情走浮层：右栏一直是「注入组装」，不该被详情顶掉。
+     点「查看」才浮起来，点空白处、右上角 ×、或按 Esc 关掉。 -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-label="条目详情" style="overscroll-behavior: contain">
+    <button type="button" class="modal-x" id="modal-close" aria-label="关闭详情">×</button>
+    <div id="inspect"></div>
+  </div>
+</div>
+
+<!-- 二级页面：Purge 皮肤、外观配色与路由定向注入选项 -->
+<section class="settings-view" id="view-settings" hidden aria-label="Purge 外观与选项二级页面">
+  <header class="top subpage-top">
+    <div class="subpage-left">
+      <button type="button" class="back-btn" id="btn-back-catalog">← 返回人设与技能</button>
+      <div class="brand-text">
+        <h1>外观与选项</h1>
+        <p class="tagline">Purge 皮肤、配色与路由定向注入状态</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="settings-appearance" id="subview-appearance">
+    <div class="settings-cards">
+      <section class="settings-card" aria-label="外观与皮肤">
+        <h2 class="settings-card-title">外观与皮肤</h2>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <b>吃豆人 / 胶囊皮肤</b>
+            <small>切换悬浮胶囊、吞噬吃豆人及包裹光环外观，立即同步并保存</small>
+          </div>
+          <div class="settings-row-ctrl">
+            <div class="skin-seg" role="group" aria-label="吃豆人皮肤切换">
+              <button type="button" class="is-active" data-skin-val="fish" title="奶小蛙：黄脸绿瞳黑眼珠 + 前下方短横线大嘴"><span class="skin-dot fish"></span>奶小蛙</button>
+              <button type="button" data-skin-val="crimson"><span class="skin-dot crimson"></span>绯红</button>
+              <button type="button" data-skin-val="classic"><span class="skin-dot classic"></span>经典</button>
+              <button type="button" data-skin-val="cyber"><span class="skin-dot cyber"></span>赛博</button>
+            </div>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <b>舞台配色</b>
+            <small>调节路由注入叠层的底色倾向（默认跟随宿主明暗主题）</small>
+          </div>
+          <div class="settings-row-ctrl">
+            <div class="theme-seg" role="group" aria-label="舞台配色切换">
+              <button type="button" class="is-active" data-theme-val="auto">跟随宿主</button>
+              <button type="button" data-theme-val="twilight">暮蓝</button>
+              <button type="button" data-theme-val="dark">纯暗</button>
+              <button type="button" data-theme-val="light">浅色</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="settings-card" aria-label="路由定向注入">
+        <h2 class="settings-card-title">路由定向注入（官方 Magpie 原生可用，自动同步 FISH-Dock 叠层）</h2>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <b>生效范围模式</b>
+            <small id="rt-settings-summary" class="rt-settings-summary">正在读取当前路由定向注入配置…</small>
+            <div class="rt-target-chips" id="rt-settings-targets" hidden></div>
+          </div>
+          <div class="settings-row-ctrl">
+            <div class="theme-seg" role="group" aria-label="注入范围模式切换">
+              <button type="button" id="rt-btn-mode-global" title="对全部匹配请求生效">全局模式</button>
+              <button type="button" id="rt-btn-mode-targeted" title="仅对下方勾选的 Agent / 供应商 / 模型生效">定向注入</button>
+            </div>
+            <button type="button" class="quiet" id="rt-btn-hub-inject" aria-pressed="false" title="在定向模式下对经过总路由的全部流量生效">总路由全局</button>
+            <button type="button" class="quiet" id="rt-btn-clear-routing">清空定向项</button>
+            <button type="button" class="quiet" id="rt-btn-exit-routing" hidden>恢复全局模式</button>
+          </div>
+        </div>
+
+        <div class="settings-row settings-row-stack">
+          <div class="settings-row-label">
+            <b>按 Agent 定向注入</b>
+            <small>点击切换需要注入的 Agent（自动启用定向模式），也可手动添加其它 Agent 标识</small>
+          </div>
+          <div class="rt-agent-bar">
+            <div class="rt-agent-pills" id="rt-agent-pills"></div>
+            <div class="rt-inline-form">
+              <input type="text" id="rt-add-agent" class="rt-input" placeholder="自定义 Agent（如 claude / codex / dsh）" autocomplete="off">
+              <button type="button" class="quiet" id="rt-btn-add-agent">+ 添加 Agent</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-row settings-row-stack">
+          <div class="settings-row-label">
+            <b>按供应商 / 模型定向注入</b>
+            <small>直接选择宿主供应商并填写模型（留空表示该供应商全部模型），无需任何宿主补丁即可在官方 Magpie 生效</small>
+          </div>
+          <div class="rt-target-form">
+            <select id="rt-add-provider" class="rt-select" aria-label="选择供应商">
+              <option value="">任意供应商（按模型名匹配）</option>
+            </select>
+            <input type="text" id="rt-add-model" class="rt-input" list="rt-model-datalist" placeholder="模型名（留空 = 该供应商全部模型）" autocomplete="off">
+            <datalist id="rt-model-datalist"></datalist>
+            <button type="button" class="quiet" id="rt-btn-add-target">+ 添加规则</button>
+          </div>
+        </div>
+
+        <p class="settings-help">
+          所有定向规则均通过官方 Magpie 原生 <code>middleware.js</code>（<code>onProvider</code>）精确生效，并与 FISH-Dock 路由叠层共享同一份 <code>options.routing</code> 配置。
+        </p>
+      </section>
+
+      <section class="settings-card" aria-label="回复侧处理">
+        <h2 class="settings-card-title">回复侧处理（onResponse / onEvent）</h2>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <b>剥离回复开头 &lt;think&gt; 块</b>
+            <small>自动去掉模型留在正文开头的 &lt;think&gt;…&lt;/think&gt;，防止下一轮回传污染上下文（流式与整包均支持）</small>
+          </div>
+          <div class="settings-row-ctrl">
+            <button type="button" class="quiet" id="rt-btn-strip-think" aria-pressed="true">已开启</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-label">
+            <b>观测空推脱日志</b>
+            <small>识别短拒绝回复并在宿主日志记录 <code>[purge] refusal opening</code>，仅观测不改写回复</small>
+          </div>
+          <div class="settings-row-ctrl">
+            <button type="button" class="quiet" id="rt-btn-refusal-watch" aria-pressed="true">已开启</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<p id="status" class="status" role="status" aria-live="polite" hidden></p>
+
+</body>
+</html>

@@ -21,3 +21,6 @@ desktop.ini
 plugin/page/catalog.js
 plugin/page/catalog.json
 plugin/state/
+
+# 分发产物
+dist/

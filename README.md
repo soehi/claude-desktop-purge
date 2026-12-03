@@ -271,6 +271,90 @@ node tools/patch-claude-locale.mjs --revert    # 回滚
 
 注意：MSIX 升级会覆盖 `app.asar`，升级后重跑一次；`frame-shell` 没有中文源，登录页保持原样。
 
+## Claude Desktop 汉化：全语言替换 + asar integrity 突破
+
+Claude Desktop 有两层语言资源，键空间互不相干：
+
+| 档案 | 路径 | 语言数 | 键数 |
+|---|---|---|---|
+| `app.asar` | `resources/i18n/*.json` + `frame/shell/i18n/frame-shell/*.json` | 43 + 10 | 1835 + 2285 |
+| `ion-dist.asar` | `i18n/*.json` + `i18n/dynamic/*.json` + `i18n/frame-shell/*.json` | 32 + 11 | 49012 + 51 + 2353 |
+| Chromium | `locales/*.pak` | 55 | 原生 UI |
+
+最终成果：**85 个语言 JSON / 50,939 条不同文案全部为简体中文**，缺失 0、ICU 语法错误 0；
+55 个 `.pak` 统一为 `zh-CN.pak`。
+
+### 关键障碍：asar header 也有完整性校验
+
+第一次部署直接失败：
+
+```
+FATAL:electron\shell\common\asar\asar_util.cc:357
+Integrity check failed for asar archive entry '<header>' (…, 538493 bytes)
+```
+
+即 Electron 不只校验每个文件，还校验 **header 本身**；而改任何文件都会重排 offset → header 变 → 校验失败。
+header 顶层只有 `files`，没有自校验字段，说明期望值来自 exe 里的 fuse 配置。
+
+exe 的 fuse wire（sentinel `dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX` 之后）：
+
+```
+01 09 | 30 31 30 30 [31] 31 30 31 31
+        └ 4 号位 EnableEmbeddedAsarIntegrityValidation = on
+```
+
+```bash
+node tools/toggle-asar-fuse.mjs <exe> --status   # 读 9 个 fuse
+node tools/toggle-asar-fuse.mjs <exe> --apply    # 把 integrity 校验关掉（1 字节，大小不变）
+node tools/toggle-asar-fuse.mjs <exe> --revert   # 恢复
+```
+
+关掉之后，改写的 asar 正常加载（实测窗口正常启动、8 个进程健康）。
+
+### 流水线
+
+```bash
+node tools/build-all-zh.mjs <app.asar> <outDir>        # 以各语言键集为模板，值取 zh-Hans，缺则回落 en-US
+node tools/asar-patch.mjs <原.asar> <新.asar> map.json  # 重排 offset、相同 offset 去重、重算 per-file integrity
+```
+
+校验（都在本机跑过）：
+
+```
+app      : 1983 个实体文件，integrity 失败 0，仅 54 个语言文件变化
+ion-dist : 7742 个实体文件，integrity 失败 0，仅 32 个语言文件变化
+翻译     : 85 个文件 / 50,939 条 / ICU 错误 0（@formatjs 解析器独立验证）
+```
+
+注意：Squirrel 升级会覆盖 exe 和 asar，升级后要重跑 `--apply` 与部署。
+
+## 迁移到 E 盘（C 盘只剩 4.6 GB 时做的）
+
+程序与全部数据搬到 `E:\apps\Claude`，原路径留 junction，程序无感：
+
+| 原位置 | 现指向 |
+|---|---|
+| `C:\...\Claude-3p`（含 vm_bundles 9.2 GB） | `E:\apps\Claude\data\Claude-3p` |
+| `C:\Users\<user>\.claude` | `E:\apps\Claude\data\claude-user` |
+| `C:\Users\<user>\.claude.json` | `E:\apps\Claude\data\claude-user.json` |
+| `.cache\magpie` / `magpie` / `.magpie` / `.agent-purge` | `E:\apps\Claude\data\*` |
+| `%APPDATA%\Claude` / `Claude-3p` / `claude-code-desktop` | `E:\apps\Claude\data\*` |
+| `%LOCALAPPDATA%\Claude` / `Claude-Data` / `claude-cli-nodejs` / `claude-code-desktop-updater` | `E:\apps\Claude\data\*` |
+
+```bash
+node tools/migrate-claude-to-e.mjs --plan     # 只列计划与体积
+node tools/migrate-claude-to-e.mjs --apply    # 只停 Claude/CLI，保留 Magpie 网关
+node tools/migrate-claude-to-e.mjs --verify
+```
+
+要点（都是踩过的坑，别再改回去）：
+
+- robocopy 必须带 `/SL /SJ`，否则会**跟随** `.claude\skills` 里的目录联结，把外部文件复制进来、把文件数算错。
+- 先复制 → 逐文件 sha256 校验 → 再改名切换 → 建 junction；**绝不先删源**。第一次脚本先删源再建联结，一次失败就丢数据。
+- 停止进程只用 CLI/桌面匹配器，**不碰 `magpie.exe`（模型网关）**。
+
+搬迁结果：C 盘 4.6 GB → 17.6 GB 空闲，E 盘剩 71.5 GB。旧数据在 `E:\apps\Claude\rollback\`（含原 MSIX 171 个文件 814 MB、原 asar、原 locales）。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

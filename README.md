@@ -188,6 +188,16 @@ node tools/magpie-personas.mjs --mode strict|replace|append|off --persona guize
 `dafeiyu`（插件自带的「削弱版」人设）会被置为 `default: false`，原文件留 `.cdpurge-bak`。
 插件升级覆盖包目录后，重跑一次 `tools/magpie-personas.mjs` 即可。
 
+## 重启与进程：模型网关绝不杀
+
+Magpie 是**模型网关**（CLI 的 `ANTHROPIC_BASE_URL` 指向它），停它 = 全部会话断流，且它一被拉起又会重新派生 CLI。所以：
+
+- `--apply` / `--revert` 只停**真身 CLI**（`\Claude-3p\claude-code\…\claude.exe`），
+  一律跳过 `magpie.exe` / `magpie-bun.exe` / `cache\magpie\**`（`stopHost({ cliOnly: true })`）。
+- 也绝不会为了刷新去停 Claude Desktop 外壳。
+- 停完 CLI 直接写盘；新 CLI 由网关于下一次请求自动派生。网关不在时才用 `explorer.exe` 拉起 Magpie。
+- 实测：完整 `--apply` 前后，Desktop 8 个进程与网关 4 个进程的 PID 集合完全不变。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

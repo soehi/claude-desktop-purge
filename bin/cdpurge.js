@@ -194,13 +194,19 @@ async function cmdApply() {
       )
     : null;
 
-  // 1) 停宿主（Windows 会独占锁定 exe）
+  // 1) 停 CLI（只停占用 claude.exe 的进程；模型网关 magpie 一律不碰）
   if (!dryRun && !has("--no-stop")) {
-    const { hostRunning, stopHost } = await import("../lib/restart.js");
-    if (hostRunning()) {
-      out("[cdpurge] 停宿主 …");
-      const r = stopHost({});
-      out(`[cdpurge] 停宿主结果：ok=${r.ok} 停 ${r.stopped.length} 个进程，残留 ${r.remaining.length} 个`);
+    const { listCliProcesses, stopHost } = await import("../lib/restart.js");
+    const cli = listCliProcesses();
+    if (cli.length) {
+      out(`[cdpurge] 停 CLI ${cli.length} 个（模型网关与 Claude Desktop 均不动）…`);
+      const r = stopHost({ cliOnly: true });
+      out(
+        `[cdpurge] 停 CLI 结果：ok=${r.ok} 停 ${r.stopped.length} 个，残留 ${r.remaining.length} 个` +
+          `${r.gatewayKept ? "，网关未动" : ""}`,
+      );
+    } else {
+      out("[cdpurge] 没有运行中的 CLI，直接写盘");
     }
   }
 
@@ -257,22 +263,28 @@ async function cmdApply() {
     if (report.masterJournal) out(`\n  master journal ${report.masterJournal}`);
   }
 
-  // 2) 重启宿主
+  // 2) 让新 CLI 生效：CLI 由 Magpie 网关于下一次请求自动派生；
+  //    网关不在时才用 explorer 拉起 Magpie。绝不为了刷新而杀网关。
   const wantRestart = has("--restart") || (!dryRun && !has("--no-restart") && readConfig().autoRestart);
   if (wantRestart && !dryRun) {
-    const { startHost } = await import("../lib/restart.js");
-    out("[cdpurge] 用 explorer.exe 重新拉起宿主 …");
-    const r = startHost({});
-    out(`[cdpurge] 启动结果：ok=${r.started} 方式=${r.method} pid=${(r.pids || []).slice(0, 3).join(",") || "-"}`);
+    const { startHost, gatewayRunning } = await import("../lib/restart.js");
+    if (gatewayRunning()) {
+      out("[cdpurge] 模型网关在跑，新 CLI 由它按需派生；无需重启网关");
+    } else {
+      out("[cdpurge] 网关未运行，用 explorer.exe 拉起 Magpie …");
+      const r = startHost({});
+      out(`[cdpurge] 启动结果：ok=${r.started} 方式=${r.method} pid=${(r.pids || []).slice(0, 3).join(",") || "-"}`);
+    }
   }
 }
 
 async function cmdRevert() {
-  const { hostRunning, stopHost } = await import("../lib/restart.js");
-  if (hostRunning() && !has("--no-stop")) {
-    out("[cdpurge] 停宿主 …");
-    const r = stopHost({});
-    out(`[cdpurge] ok=${r.ok} 残留 ${r.remaining.length}`);
+  const { listCliProcesses, stopHost } = await import("../lib/restart.js");
+  const cli = listCliProcesses();
+  if (cli.length && !has("--no-stop")) {
+    out(`[cdpurge] 停 CLI ${cli.length} 个（网关与桌面均不动）…`);
+    const r = stopHost({ cliOnly: true });
+    out(`[cdpurge] ok=${r.ok} 残留 ${r.remaining.length}${r.gatewayKept ? "，网关未动" : ""}`);
   }
   const r = revert();
   if (has("--json")) {

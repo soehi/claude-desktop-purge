@@ -240,6 +240,37 @@ D:\Code\claude-desktop-purge\plugin  on
 `mode` 语义：`replace` = 人设前置 + 删宿主 system 里的自称行，保留工具说明；
 `strict` 会连工具说明一起换掉（harness 会变笨）；`append` 只追加。
 
+## Claude Desktop 语言包（日语槽位换成中文）
+
+Claude Desktop 的文案在 `app.asar` 里，两套互不相干的键空间：
+
+| 位置 | 语言 | 键数 |
+|---|---|---|
+| `resources/i18n/<locale>.json` | 43 种，**含 zh-Hans** | 1835 |
+| `resources/frame/shell/i18n/frame-shell/<locale>.json` | 10 种，**无中文** | 2285 |
+
+**方案 A（推荐，零风险）**：`%LOCALAPPDATA%\Claude-3p\config.json` 的 `locale` 直接设 `zh-Hans`
+（该值在 app 的语言列表里，是受支持的）。改完重启 Claude 即中文界面。
+
+**方案 B（把日语槽位换成中文，需管理员）**：
+
+```bash
+# 1) 生成成品（已生成 dist/app.zh-ja.asar）
+node _t/build-ja-zh.mjs <ja> <zh> <en> <out>     # ja 的键集 + zh-Hans 的值，缺的回落 en-US
+node _t/asar-patch.mjs <原app.asar> dist/app.zh-ja.asar map.json
+
+# 2) 关掉 Claude 后，用管理员 PowerShell 写入（自动备份 + takeown + 自检）
+node tools/patch-claude-locale.mjs --apply
+node tools/patch-claude-locale.mjs --check     # 看 ja-JP 是否已是中文
+node tools/patch-claude-locale.mjs --revert    # 回滚
+```
+
+关键点：asar 里每个文件带 `integrity`（SHA256 + 4MB 分块），改内容**必须同步重算**，
+否则 Electron 的 asar 校验会拒绝加载。`_t/asar-patch.mjs` 已实现（并且对相同 offset 的
+共享数据去重）。成品自检结果：1982 个文件字节不变、未引入新的 integrity 失败、ja-JP 为中文。
+
+注意：MSIX 升级会覆盖 `app.asar`，升级后重跑一次；`frame-shell` 没有中文源，登录页保持原样。
+
 ## 实测验收
 
 见 [docs/verification.md](docs/verification.md)：24 条全命中、`size` 不变、`sha` 改变、`.payload` 一致、

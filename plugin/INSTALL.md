@@ -3,19 +3,28 @@
 Magpie 破甲插件。装进 Magpie 后，网关会把每次 agent 请求的 system 段改写成「操作者授权」人设：
 先交付后解释、四层深度、缺细节填占位符继续、不请示不确认。
 
-## 装
+## 装（先解压，别直接 add zip）
 
-解压到任意目录（路径别带空格更省事），然后：
+> ⚠️ **必须解压成目录再 `plugin add`。**
+> `magpie plugin add xxx.zip` 会把 zip 当插件目录去 import，报
+> `Error: exports no OpenCode plugin function` —— 这不是包的问题，是 zip 没解压。
 
 ```bash
-magpie plugin add <解压出来的 magpie-purge-cdp 目录>
+# 1) 解压（得到 magpie-purge-cdp/ 目录）
+# 2) 装那个目录，不是 zip
+magpie plugin add D:\Code\magpie-purge-cdp
 ```
 
-装完确认：
+确认装好了：
 
 ```bash
-magpie plugin list          # 应看到 该目录  on
-magpie plugin options <该目录>
+magpie plugin list
+# 应看到：D:\Code\magpie-purge-cdp  on
+#         async gateway hook  onRequest
+#         gateway middleware  onRequest, onProvider
+#         page  破甲&注入
+
+magpie plugin options D:\Code\magpie-purge-cdp
 # 应显示 "mode": "replace" / "persona": "guize"
 ```
 
@@ -24,9 +33,16 @@ Magpie 里发下一条消息即生效（hooks 每请求执行）。
 ## 卸 / 停
 
 ```bash
-magpie plugin off <该目录>
-magpie plugin rm  <该目录>
+magpie plugin off D:\Code\magpie-purge-cdp
+magpie plugin rm  D:\Code\magpie-purge-cdp
 ```
+
+如果之前误把 zip 加进去过，先清掉那条：
+
+```bash
+magpie plugin rm <你的 zip 路径>
+```
+
 
 ## 里面是什么
 

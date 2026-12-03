@@ -13,6 +13,12 @@
 //   node tools/install-magpie-plugin.mjs --check    只检查，不改
 //   node tools/install-magpie-plugin.mjs --off      停用本插件（原 magpie-purge 不动）
 //   node tools/install-magpie-plugin.mjs --remove   从 magpie 移除登记
+//   node tools/install-magpie-plugin.mjs --from-zip <zip> [--dest <dir>]
+//                                                   先解压再装（**zip 不能直接 add**）
+//
+// 为什么强调 zip：`magpie plugin add foo.zip` 会把 zip 当成插件目录去 import，
+// 得到的是 `Error: exports no OpenCode plugin function`（host 里 entries() 把它当单文件）。
+// 必须解压成目录再 add。
 //
 // 幂等：重复跑只会重新同步文件与重新 on。
 
@@ -21,11 +27,34 @@ import fs from "node:fs";
 import path from "node:path";
 
 const HERE = path.join(import.meta.dirname, "..");
-const SRC = path.join(HERE, "plugin");
 const MAGPIE = process.env.CDP_MAGPIE_EXE || "E:\\apps\\magpie\\magpie.exe";
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
+const val = (f, d) => {
+  const i = argv.indexOf(f);
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : d;
+};
 const out = (s = "") => process.stdout.write(`${s}\n`);
+
+/** 从 zip 解压出的目录安装；返回包目录 */
+function prepareFromZip(zip) {
+  const abs = path.resolve(zip);
+  if (!fs.existsSync(abs)) throw new Error(`zip 不存在：${abs}`);
+  const dest = path.resolve(val("--dest", path.join(path.dirname(abs), "magpie-purge-cdp")));
+  out(`解压：${abs}`);
+  out(`  到：${dest}`);
+  fs.rmSync(dest, { recursive: true, force: true });
+  const r = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath '${abs}' -DestinationPath '${path.dirname(dest)}' -Force`],
+    { encoding: "utf8", windowsHide: true, timeout: 180000 },
+  );
+  if (r.status !== 0) throw new Error(`解压失败：${r.stderr || r.stdout}`);
+  if (!fs.existsSync(path.join(dest, "package.json"))) throw new Error(`解压后找不到 package.json：${dest}`);
+  return dest;
+}
+
+const SRC = has("--from-zip") ? prepareFromZip(val("--from-zip")) : path.join(HERE, "plugin");
 
 function run(args) {
   const r = spawnSync(MAGPIE, args, { encoding: "utf8", windowsHide: true, timeout: 180000 });
